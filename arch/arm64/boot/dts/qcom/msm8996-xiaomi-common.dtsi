@@ -289,6 +289,14 @@
 	status = "okay";
 };
 
+&ipa_bam {
+	status = "okay";
+};
+
+&ipa {
+	status = "okay";
+};
+
 &mdss {
 	status = "okay";
 };
