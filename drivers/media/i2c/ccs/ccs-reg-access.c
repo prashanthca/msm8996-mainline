@@ -8,6 +8,7 @@
  * Copyright (C) 2011--2012 Nokia Corporation
  * Contact: Sakari Ailus <sakari.ailus@linux.intel.com>
  */
+#define DEBUG
 
 #include <asm/unaligned.h>
 

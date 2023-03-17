@@ -157,13 +157,14 @@
 
 	/* Rear camera */
 	camera-sensor@1a {
-		compatible = "sony,imx318";
+		//compatible = "sony,imx318";
+		compatible = "mipi-ccs-1.0", "mipi-ccs";
 		reg = <0x1a>;
 
 		vana-supply = <&vreg_l17a_2p8>;
 		vio-supply = <&vreg_lvs1a_1p8>;
 		vmipi-supply = <&vreg_l11a_1p1>;
-		vdig-supply = <&vdd_cam_1p1>;
+		vcore-supply = <&vdd_cam_1p1>;
 
 		reset-gpios = <&tlmm 30 GPIO_ACTIVE_LOW>;
 
@@ -179,7 +180,7 @@
 		port {
 			imx318_ep: endpoint {
 				data-lanes = <0 1 2 3>;
-				link-frequencies = /bits/ 64 <211562400 693600000 846249600>;
+				link-frequencies = /bits/ 64 <75000000 100800000 960000000>;
 				remote-endpoint = <&csiphy0_ep>;
 			};
 		};
@@ -299,6 +300,7 @@
 			regulator-min-microvolt = <1100000>;
 			regulator-max-microvolt = <1100000>;
 			regulator-allow-set-load;
+			regulator-always-on;
 		};
 		vreg_l17a_2p8: l17 {
 			regulator-name = "vreg_l17a_2p8";

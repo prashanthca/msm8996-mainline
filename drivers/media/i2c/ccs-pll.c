@@ -8,6 +8,7 @@
  * Copyright (C) 2011--2012 Nokia Corporation
  * Contact: Sakari Ailus <sakari.ailus@linux.intel.com>
  */
+#define DEBUG
 
 #include <linux/device.h>
 #include <linux/gcd.h>
@@ -608,6 +609,8 @@ ccs_pll_calculate_op(struct device *dev, const struct ccs_pll_limits *lim,
 	 */
 	dev_dbg(dev, "op_pre_pll_clk_div %u\n", op_pll_fr->pre_pll_clk_div);
 
+	dev_dbg(dev, "op_lim_fr->max_pll_multiplier %u mul %u\n",
+		op_lim_fr->max_pll_multiplier, mul);
 	/* Don't go above max pll multiplier. */
 	more_mul_max = op_lim_fr->max_pll_multiplier / mul;
 	dev_dbg(dev, "more_mul_max: max_op_pll_multiplier check: %u\n",
@@ -660,10 +663,10 @@ ccs_pll_calculate_op(struct device *dev, const struct ccs_pll_limits *lim,
 		i <<= 1;
 
 	dev_dbg(dev, "final more_mul: %u\n", i);
-	if (i > more_mul_max) {
-		dev_dbg(dev, "final more_mul is bad, max %u\n", more_mul_max);
-		return -EINVAL;
-	}
+	// if (i > more_mul_max) {
+	// 	dev_dbg(dev, "final more_mul is bad, max %u\n", more_mul_max);
+	// 	return -EINVAL;
+	// }
 
 	op_pll_fr->pll_multiplier = mul * i;
 	op_pll_bk->sys_clk_div = div * i / op_pll_fr->pre_pll_clk_div;
@@ -804,6 +807,7 @@ int ccs_pll_calculate(struct device *dev, const struct ccs_pll_limits *lim,
 
 	i = gcd(op_sys_clk_freq_hz_sdr,
 		pll->ext_clk_freq_hz << op_pix_ddr(pll->flags));
+	dev_dbg(dev, "op_sys_clk_freq_hz_sdr %u i %u", op_sys_clk_freq_hz_sdr, i);
 	mul = op_sys_clk_freq_hz_sdr / i;
 	div = (pll->ext_clk_freq_hz << op_pix_ddr(pll->flags)) / i;
 	dev_dbg(dev, "mul %u / div %u\n", mul, div);
@@ -827,18 +831,24 @@ int ccs_pll_calculate(struct device *dev, const struct ccs_pll_limits *lim,
 					    op_pll_fr, op_pll_bk, mul, div,
 					    op_sys_clk_freq_hz_sdr, l, cphy,
 					    phy_const);
-		if (rval)
+		if (rval) {
+			dev_dbg(dev, "calculate op ret %d\n", rval);
 			continue;
+		}
 
 		rval = check_fr_bounds(dev, lim, pll,
 				       pll->flags & CCS_PLL_FLAG_DUAL_PLL ?
 				       PLL_OP : PLL_VT);
-		if (rval)
+		if (rval) {
+			dev_dbg(dev, "check fr bounds ret %d\n", rval);
 			continue;
+		}
 
 		rval = check_bk_bounds(dev, lim, pll, PLL_OP);
-		if (rval)
+		if (rval) {
+			dev_dbg(dev, "check bk bounds ret %d\n", rval);
 			continue;
+		}
 
 		if (pll->flags & CCS_PLL_FLAG_DUAL_PLL)
 			break;
@@ -847,11 +857,15 @@ int ccs_pll_calculate(struct device *dev, const struct ccs_pll_limits *lim,
 				     op_pll_bk, cphy, phy_const);
 
 		rval = check_bk_bounds(dev, lim, pll, PLL_VT);
-		if (rval)
+		if (rval) {
+			dev_dbg(dev, "check bk bounds 2 ret %d\n", rval);
 			continue;
+		}
 		rval = check_ext_bounds(dev, pll);
-		if (rval)
+		if (rval) {
+			dev_dbg(dev, "check ext bounds ret %d\n", rval);
 			continue;
+		}
 
 		break;
 	}

@@ -4,6 +4,7 @@
  *
  * Copyright (c) 2021, Yassine Oudjana <y.oudjana@protonmail.com>
  */
+#define DEBUG
 
 #include <linux/clk.h>
 #include <linux/delay.h>
@@ -28,6 +29,9 @@
 #define IMX318_REG_HOLD			0x0104
 #define IMX318_REG_EXPOSURE		0x0202
 #define IMX318_REG_ANALOG_GAIN		0x0204
+#define IMX318_REG_FRAME_LENGTH_LINES	0x0340
+
+#define IMX318_EXPOSURE_MIN		0x1 // TODO
 
 #define IMX318_MODE_STREAMING		0x01
 #define IMX318_MODE_STANDBY		0x01
@@ -62,6 +66,10 @@ struct imx318_mode {
 	u32 code;
 	u32 framerate;
 	u32 link_freq_idx;
+	u16 hblank;
+	u16 vblank;
+	u16 vblank_min;
+	u16 vblank_max;
 
 	const struct reg_sequence *regs;
 	size_t num_regs;
@@ -86,6 +94,9 @@ struct imx318 {
 	struct v4l2_ctrl_handler ctrl_handler;
 	struct v4l2_ctrl *link_freq;
 	struct v4l2_ctrl *pixel_rate;
+	struct v4l2_ctrl *hblank;
+	struct v4l2_ctrl *vblank;
+	struct v4l2_ctrl *exposure;
 	struct v4l2_ctrl *analog_gain;
 
 	struct mutex lock;
@@ -941,6 +952,10 @@ static const struct imx318_mode imx318_modes[] = {
 		.code = MEDIA_BUS_FMT_SRGGB10_1X10,
 		.framerate = 30,
 		.link_freq_idx = 0,
+		.hblank = 736,
+		.vblank = 20,
+		.vblank_min = 20,
+		.vblank_max = 0xffff, // TODO
 		.regs = imx318_mode_5488x4112_30_regs,
 		.num_regs = ARRAY_SIZE(imx318_mode_5488x4112_30_regs)
 	},
@@ -950,6 +965,10 @@ static const struct imx318_mode imx318_modes[] = {
 		.code = MEDIA_BUS_FMT_SRGGB10_1X10,
 		.framerate = 30,
 		.link_freq_idx = 1,
+		.hblank = 3512,
+		.vblank = 976,
+		.vblank_min = 10,
+		.vblank_max = 0xffff, // TODO
 		.regs = imx318_mode_3840x2160_30_regs,
 		.num_regs = ARRAY_SIZE(imx318_mode_3840x2160_30_regs)
 	},
@@ -959,6 +978,10 @@ static const struct imx318_mode imx318_modes[] = {
 		.code = MEDIA_BUS_FMT_SRGGB10_1X10,
 		.framerate = 30,
 		.link_freq_idx = 2,
+		.hblank = 3512,
+		.vblank = 10,
+		.vblank_min = 10,
+		.vblank_max = 0xffff, // TODO
 		.regs = imx318_mode_2744x2056_30_regs,
 		.num_regs = ARRAY_SIZE(imx318_mode_2744x2056_30_regs)
 	},
@@ -990,6 +1013,8 @@ static int imx318_set_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct imx318 *imx318 =
 		container_of(ctrl->handler, struct imx318, ctrl_handler);
+	u16 frame_length;
+	u16 exposure;
 	int ret = 0;
 
 	/* Set controls only if sensor is in power on state */
@@ -997,18 +1022,58 @@ static int imx318_set_ctrl(struct v4l2_ctrl *ctrl)
 		return 0;
 
 	switch (ctrl->id) {
+	case V4L2_CID_VBLANK:
+		dev_dbg(imx318->dev, "setting vblank to %d\n", ctrl->val);
+
+		ret = regmap_write(imx318->regmap, IMX318_REG_HOLD, 1);
+		if (ret)
+			return ret;
+
+		frame_length = cpu_to_be16(imx318->current_mode->height + ctrl->val);
+		ret = regmap_bulk_write(imx318->regmap, IMX318_REG_FRAME_LENGTH_LINES,
+				   &frame_length, 2);
+		if (ret)
+			return ret;
+
+		ret = regmap_write(imx318->regmap, IMX318_REG_HOLD, 0);
+		if (ret)
+			return ret;
+		
+		break;
+	case V4L2_CID_EXPOSURE:
+		frame_length = imx318->vblank->val + imx318->current_mode->height;
+		exposure = frame_length - ctrl->val;
+
+		ret = regmap_write(imx318->regmap, IMX318_REG_HOLD, 1);
+		if (ret)
+			return ret;
+
+		dev_dbg(imx318->dev, "setting frame length to %d\n", frame_length);
+		frame_length = cpu_to_be16(frame_length);
+		ret = regmap_bulk_write(imx318->regmap, IMX318_REG_FRAME_LENGTH_LINES,
+				   &frame_length, 2);
+		if (ret)
+			return ret;
+
+		dev_dbg(imx318->dev, "setting exposure to %d\n", exposure);
+		exposure = cpu_to_be16(exposure);
+		ret = regmap_bulk_write(imx318->regmap, IMX318_REG_EXPOSURE, &exposure, 2);
+		if (ret)
+			return ret;
+
+		ret = regmap_write(imx318->regmap, IMX318_REG_HOLD, 0);
+		if (ret)
+			return ret;
+
+		break;
 	case V4L2_CID_ANALOGUE_GAIN:
 		ret = regmap_write(imx318->regmap, IMX318_REG_HOLD, 1);
 		if (ret)
 			return ret;
 
-		ret = regmap_write(imx318->regmap, IMX318_REG_ANALOG_GAIN,
-					ctrl->val >> 8 & 0xff);
-		if (ret)
-			return ret;
-
-		ret = regmap_write(imx318->regmap, IMX318_REG_ANALOG_GAIN + 1,
-					ctrl->val & 0xff);
+		dev_dbg(imx318->dev, "setting analog gain to %d\n", ctrl->val);
+		ctrl->val = cpu_to_be16(ctrl->val);
+		ret = regmap_bulk_write(imx318->regmap, IMX318_REG_ANALOG_GAIN, &ctrl->val, 2);
 		if (ret)
 			return ret;
 
@@ -1116,6 +1181,7 @@ static int imx318_set_format(struct v4l2_subdev *sd,
 {
 	struct imx318 *imx318 = to_imx318(sd);
 	const struct imx318_mode *mode;
+	int ret;
 
 	mutex_lock(&imx318->lock);
 
@@ -1134,12 +1200,22 @@ static int imx318_set_format(struct v4l2_subdev *sd,
 		fmt->format.width, fmt->format.height);
 
 		__v4l2_ctrl_s_ctrl(imx318->link_freq, mode->link_freq_idx);
+		dev_dbg(imx318->dev, "Link frequency set to %lld\n",
+			imx318_link_freqs[mode->link_freq_idx]);
 
 		__v4l2_ctrl_s_ctrl_int64(imx318->pixel_rate,
 					imx318_calc_pixel_rate(imx318));
 
-		dev_dbg(imx318->dev, "Link frequency set to %lld\n",
-			imx318_link_freqs[mode->link_freq_idx]);
+		__v4l2_ctrl_s_ctrl(imx318->hblank, mode->hblank);
+
+		ret = __v4l2_ctrl_modify_range(imx318->vblank,
+					       mode->vblank_min,
+					       mode->vblank_max,
+					       1,
+					       mode->vblank);
+		__v4l2_ctrl_s_ctrl(imx318->vblank, mode->vblank);
+		if (ret)
+			return (ret);
 	}
 
 	mutex_unlock(&imx318->lock);
@@ -1435,7 +1511,8 @@ static int imx318_parse_fwnode(struct imx318 *imx318)
 static int imx318_probe(struct i2c_client *client)
 {
 	struct imx318 *imx318;
-	u32 id, val;
+	u16 id;
+	int frame_length;
 	int ret;
 
 	imx318 = devm_kzalloc(&client->dev, sizeof(*imx318), GFP_KERNEL);
@@ -1505,16 +1582,13 @@ static int imx318_probe(struct i2c_client *client)
 		return ret;
 	}
 
-	ret = regmap_read(imx318->regmap, IMX318_REG_ID, &val);
-	if (!ret)
-		ret = regmap_read(imx318->regmap, IMX318_REG_ID + 1, &id);
-
+	ret = regmap_bulk_read(imx318->regmap, IMX318_REG_ID, (u32 *)&id, 2);
 	if (ret) {
 		dev_err(imx318->dev, "Failed to read ID register: %d\n", ret);
 		goto power_off;
 	}
 	else {
-		id |= val << 8;
+		id = be16_to_cpu(id);
 		dev_dbg(imx318->dev, "Sensor ID: 0x%x\n", id);
 		if(id != IMX318_ID) {
 			dev_err(imx318->dev, "Sensor ID mismatch\n");
@@ -1530,12 +1604,33 @@ static int imx318_probe(struct i2c_client *client)
 						V4L2_CID_PIXEL_RATE, 0,
 						INT_MAX, 1,
 						imx318_calc_pixel_rate(imx318));
+	imx318->hblank = v4l2_ctrl_new_std(&imx318->ctrl_handler,
+						NULL,
+						V4L2_CID_HBLANK,
+						0, 0xffff, 1,
+						imx318->current_mode->hblank);
+	imx318->vblank = v4l2_ctrl_new_std(&imx318->ctrl_handler,
+						NULL,
+						V4L2_CID_VBLANK,
+						imx318->current_mode->vblank_min,
+						imx318->current_mode->vblank_max,
+						1,
+						imx318->current_mode->vblank);
 	imx318->link_freq = v4l2_ctrl_new_int_menu(&imx318->ctrl_handler,
 						NULL,
 						V4L2_CID_LINK_FREQ,
 						ARRAY_SIZE(imx318_link_freqs) - 1,
 						imx318->current_mode->link_freq_idx,
 						imx318_link_freqs);
+	// frame_length = imx318->vblank->val + imx318->current_mode->height;
+	// dev_dbg(imx318->dev, "frame length %d\n", frame_length);
+	imx318->exposure = v4l2_ctrl_new_std(&imx318->ctrl_handler,
+						&imx318_ctrl_ops,
+						V4L2_CID_EXPOSURE,
+						IMX318_EXPOSURE_MIN,
+						0x10a4,
+						1,
+						0x10a4);
 	imx318->analog_gain = v4l2_ctrl_new_std(&imx318->ctrl_handler,
 						&imx318_ctrl_ops,
 						V4L2_CID_ANALOGUE_GAIN,
@@ -1550,6 +1645,7 @@ static int imx318_probe(struct i2c_client *client)
 	}
 	imx318->pixel_rate->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 	imx318->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+	imx318->hblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 
 	imx318->sd.ctrl_handler = &imx318->ctrl_handler;
 	mutex_init(&imx318->lock);

@@ -4,6 +4,7 @@
  *
  * Copyright 2019--2020 Intel Corporation
  */
+#define DEBUG
 
 #include <linux/device.h>
 #include <linux/errno.h>
