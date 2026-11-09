@@ -69,6 +69,7 @@ static int s6e3fa5_on(struct s6e3fa5 *ctx)
 	dsi_dcs_write_seq(dsi, 0xb0, 0x04);
 	dsi_dcs_write_seq(dsi, 0xb4, 0x06, 0x0c, 0x12);
 	dsi_dcs_write_seq(dsi, 0xf0, 0xa5, 0xa5);
+	dsi_dcs_write_seq(dsi, 0x53, 0x20);
 	dsi_dcs_write_seq(dsi, 0xf0, 0x5a, 0x5a);
 	dsi_dcs_write_seq(dsi, 0xc3, 0x01);
 	dsi_dcs_write_seq(dsi, 0xb0, 0x18);
@@ -330,6 +331,7 @@ static int s6e3fa5_probe(struct mipi_dsi_device *dsi)
 
 	dsi->lanes = 4;
 	dsi->format = MIPI_DSI_FMT_RGB888;
+	dsi->mode_flags = MIPI_DSI_CLOCK_NON_CONTINUOUS;
 
 	drm_panel_init(&ctx->panel, dev, &s6e3fa5_panel_funcs,
 		       DRM_MODE_CONNECTOR_DSI);
