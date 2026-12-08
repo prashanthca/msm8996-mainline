@@ -60,6 +60,21 @@
 		regulator-boot-on;
 	};
 
+	rome_vreg: rome-vreg-regulator {
+		compatible = "regulator-fixed";
+		pinctrl-names = "default";
+		pinctrl-0 = <&rome_enable_gpios>;
+		regulator-name = "rome-vreg";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+
+		gpio = <&pm8994_gpios 9 GPIO_ACTIVE_HIGH>;
+
+		startup-delay-us = <4000>;
+		enable-active-high;
+		regulator-always-on;
+	};
+
 	wlan_en: wlan-en-regulator {
 		compatible = "regulator-fixed";
 		pinctrl-names = "default";
@@ -67,6 +82,7 @@
 		regulator-name = "wlan-en-regulator";
 		regulator-min-microvolt = <1800000>;
 		regulator-max-microvolt = <1800000>;
+		vin-supply = <&rome_vreg>;
 
 		gpio = <&pm8994_gpios 8 GPIO_ACTIVE_HIGH>;
 
@@ -429,6 +445,7 @@
 			regulator-name = "vreg_l30a_1p8";
 			regulator-min-microvolt = <1800000>;
 			regulator-max-microvolt = <1800000>;
+			regulator-always-on;
 		};
 
 		vreg_l32a_1p8: l32 {
@@ -553,6 +570,8 @@
 };
 
 &pmi8994_lpg {
+	qcom,power-source = <1>;
+
 	pinctrl-names = "default";
 	pinctrl-0 = <&pmi8994_mpp1_bl_pwm>;
 
@@ -588,6 +607,14 @@
 		qcom,drive-strength = <PMIC_GPIO_STRENGTH_LOW>;
 		bias-pull-down;
 	};
+
+	rome_enable_gpios: rome-enable-gpios-state {
+		pins = "gpio9";
+		function = PMIC_GPIO_FUNC_NORMAL;
+		output-high;
+		power-source = <PM8994_GPIO_VPH>;
+		qcom,drive-strength = <PMIC_GPIO_STRENGTH_LOW>;
+	};
 };
 
 &blsp2_i2c2 {
@@ -602,7 +629,7 @@
 		AVDD28-supply = <&vreg_l22a_3p3>;
 		VDDIO-supply = <&vreg_l14a_1p8>;
 
-		reset-gpios = <&tlmm 9 GPIO_ACTIVE_LOW>;
+		reset-gpios = <&tlmm 9 GPIO_ACTIVE_HIGH>;
 		irq-gpios = <&tlmm 125 IRQ_TYPE_LEVEL_LOW>;
 
 		pinctrl-names = "default";
